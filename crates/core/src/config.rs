@@ -42,6 +42,10 @@ choice!(
     Agents { Off, Needed, All }
 );
 choice!(
+    /// Whose music the closed pill shows. `Chosen`: only that of `Home::pill_players`.
+    PillMusic { Always, Chosen, Never }
+);
+choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
@@ -237,6 +241,40 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    pub pill_music: PillMusic,
+    /// Players by the name they give Windows: an app id or a program.
+    pub pill_players: Vec<String>,
+}
+
+impl Home {
+    /// May the closed pill show what this player plays?
+    pub fn in_pill(&self, player: &str) -> bool {
+        match self.pill_music {
+            PillMusic::Always => true,
+            PillMusic::Chosen => self.chosen(player),
+            PillMusic::Never => false,
+        }
+    }
+    pub fn chosen(&self, player: &str) -> bool {
+        self.pill_players.iter().any(|p| p.eq_ignore_ascii_case(player))
+    }
+    pub fn toggle_player(&mut self, player: &str) {
+        if self.chosen(player) {
+            self.pill_players.retain(|p| !p.eq_ignore_ascii_case(player));
+        } else {
+            self.pill_players.push(player.to_owned());
+        }
+    }
+    /// The players to choose from, each once: those chosen before and those that are there now.
+    pub fn choices<'a>(&'a self, now: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+        let mut all: Vec<&str> = vec![];
+        for p in self.pill_players.iter().map(String::as_str).chain(now) {
+            if !p.is_empty() && !all.iter().any(|a| a.eq_ignore_ascii_case(p)) {
+                all.push(p);
+            }
+        }
+        all
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -361,7 +399,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, pill_music: PillMusic::Always, pill_players: vec![] }
     }
 }
 impl Default for WeatherCfg {
@@ -519,6 +557,22 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn the_pill_shows_only_the_music_it_is_asked_for() {
+        let mut h = Config::parse("[home]\ntimer = false").home;
+        assert!(h.in_pill("Spotify.exe") && h.in_pill("MSEdge"));
+        h.pill_music = PillMusic::Chosen;
+        assert!(!h.in_pill("Spotify.exe"), "nothing is chosen yet");
+        h.toggle_player("Spotify.exe");
+        assert!(h.in_pill("spotify.EXE") && !h.in_pill("MSEdge") && !h.in_pill(""));
+        assert_eq!(h.choices(["MSEdge", "SPOTIFY.exe", "", "msedge"].into_iter()), ["Spotify.exe", "MSEdge"]);
+        let c = Config { home: h.clone(), ..Config::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        h.pill_music = PillMusic::Never;
+        assert!(!h.in_pill("Spotify.exe"));
+        h.toggle_player("SPOTIFY.EXE");
+        assert!(h.pill_players.is_empty());
     }
     #[test]
     fn languages_round_trip() {

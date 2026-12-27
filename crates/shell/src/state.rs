@@ -591,6 +591,10 @@ impl State {
             own
         }
     }
+    /// What is playing, if the pill may show it.
+    fn pill_track(&self) -> Option<&os::media::Track> {
+        self.track.as_ref().filter(|t| self.cfg.home.in_pill(&t.app))
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
@@ -606,13 +610,13 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if self.pill_track().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if self.pill_track().is_some() {
             Pill::Media
         } else {
             Pill::Idle
@@ -664,6 +668,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_core::config::PillMusic;
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
@@ -697,6 +702,34 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn the_pill_leaves_out_music_that_is_not_wanted() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        for playing in [true, false] {
+            st.track = Some(os::media::Track {
+                app: "MSEdge".into(),
+                title: "A video".into(),
+                artist: String::new(),
+                cover: None,
+                playing,
+                position: 0.0,
+                duration: 0.0,
+                at: Instant::now(),
+                can_next: false,
+                can_prev: false,
+                can_seek: false,
+                sources: 1,
+            });
+            st.cfg.home.pill_players = vec!["Spotify.exe".into()];
+            for (music, pill) in [(PillMusic::Always, Pill::Media), (PillMusic::Chosen, Pill::Idle), (PillMusic::Never, Pill::Idle)] {
+                st.cfg.home.pill_music = music;
+                assert_eq!(st.pill(), pill, "{music:?}, playing: {playing}");
+            }
+            st.cfg.home.pill_music = PillMusic::Chosen;
+            st.cfg.home.pill_players.push("msedge".into());
+            assert_eq!(st.pill(), Pill::Media);
+        }
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {

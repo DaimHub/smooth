@@ -294,6 +294,17 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            l.section(tr("Show in the pill"));
+            l.pick(tr("Music"), "", picks!(cfg.home.pill_music, home.pill_music; tr("Always") => PillMusic::Always, tr("Chosen apps") => PillMusic::Chosen, tr("Never") => PillMusic::Never));
+            if cfg.home.pill_music == PillMusic::Chosen {
+                let mut all: Vec<_> = cfg.home.choices(st.players.iter().map(|p| p.app.as_str())).into_iter().map(|p| (st.app_name(p), p.to_string())).collect();
+                // By name, so that no row moves when it is switched.
+                all.sort_by_key(|(name, _)| name.to_lowercase());
+                for (name, p) in all {
+                    l.switch(&name, "", cfg.home.chosen(&p), Act::Set(Rc::new(move |c| c.home.toggle_player(&p))));
+                }
+                l.note(tr("Apps appear here once they have something to play."));
+            }
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
